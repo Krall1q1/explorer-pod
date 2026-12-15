@@ -1,29 +1,71 @@
-name: Build HomePod nngnavi.exe (WinCE ARM)
+
+name: Build nngnavi.exe - WinCE ARM
 
 on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-wince-arm:
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Free Pascal & Compile nngnavi.exe
+      - name: Install Free Pascal
         shell: pwsh
         run: |
-          $ProgressPreference = 'SilentlyContinue'
-          choco install -y --no-progress fpc
-          $fpc = Get-ChildItem -Path C:\ -Filter "fpc.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-          if (-not $fpc) { Write-Error "fpc.exe not found"; exit 1 }
-          & $fpc -Twince -Parm -O3 -Xs -FuHomePod_WinCE\src HomePod_WinCE\src\nngnavi.pas -oHomePod_WinCE\nngnavi.exe
-          Get-Item HomePod_WinCE\nngnavi.exe
+          $ErrorActionPreference = "Stop"
+          choco install fpc -y --no-progress
 
-      - name: Upload nngnavi.exe
+      - name: Check source files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          if (!(Test-Path "HomePod_WinCE/src/nngnavi.pas")) {
+            throw "nngnavi.pas not found"
+          }
+
+          New-Item -ItemType Directory `
+            -Force "HomePod_WinCE" | Out-Null
+
+      - name: Build WinCE ARM executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $fpc = Get-Command fpc.exe -ErrorAction SilentlyContinue
+
+          if (!$fpc) {
+            throw "Free Pascal compiler not found"
+          }
+
+          & $fpc.Source `
+            -TwinCE `
+            -Parm `
+            -O2 `
+            -Xs `
+            -FuHomePod_WinCE/src `
+            HomePod_WinCE/src/nngnavi.pas `
+            -oHomePod_WinCE/nngnavi.exe
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Compilation failed"
+          }
+
+          if (!(Test-Path "HomePod_WinCE/nngnavi.exe")) {
+            throw "Executable was not generated"
+          }
+
+      - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
-          name: HomePod-nngnavi-exe
+          name: Navitech-B512-Primo-nngnavi
           path: HomePod_WinCE/nngnavi.exe
+          if-no-files-found: error
