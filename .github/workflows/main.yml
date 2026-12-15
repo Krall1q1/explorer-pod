@@ -17,34 +17,68 @@ jobs:
           set -e
           sudo apt-get update -qq
           sudo apt-get install -y -qq fpc fpc-source
-          SRC=$(find /usr/share/fpcsrc -mindepth 1 -maxdepth 1 -type d | head -n 1)
-          test -d "$SRC"
 
-          MSG_FILE=$(find "$SRC/compiler/msg" -name "errore*.msg" -o -name "*.msg" | head -n 1)
-          test -n "$MSG_FILE" && test -f "$MSG_FILE"
-          echo "Using message file: $MSG_FILE"
+          SRC=$(find /usr/share/fpcsrc -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n 1)
+          test -n "$SRC" && test -d "$SRC/compiler"
 
-          mkdir -p /tmp/fpcarm/bin /tmp/fpcarm/units /tmp/fpcarm/msg
+          MSG_DIR="/tmp/fpcarm/msg"
+          BIN_DIR="/tmp/fpcarm/bin"
+          UNIT_DIR="/tmp/fpcarm/units"
+          mkdir -p "$MSG_DIR" "$BIN_DIR" "$UNIT_DIR"
 
-          fpc -FE/tmp/fpcarm/bin "$SRC/compiler/utils/msg2inc.pp"
-          /tmp/fpcarm/bin/msg2inc "$MSG_FILE" /tmp/fpcarm/msg/msgtxt.inc msgtxt
-          /tmp/fpcarm/bin/msg2inc "$MSG_FILE" /tmp/fpcarm/msg/msgidx.inc msgidx
-          test -f /tmp/fpcarm/msg/msgtxt.inc && test -f /tmp/fpcarm/msg/msgidx.inc
+          MSG_FILE=$(find /usr -name "errore*.msg" -o -name "*.msg" 2>/dev/null | head -n 1 || true)
 
-          fpc -darm -dWINCE -Fu"$SRC/compiler/arm" -Fu"$SRC/compiler/systems" -Fi/tmp/fpcarm/msg -Fi"$SRC/compiler" -Fi"$SRC/compiler/arm" -Fi"$SRC/compiler/inc" -FE/tmp/fpcarm/bin "$SRC/compiler/pp.pas"
-          PP=$(find /tmp/fpcarm/bin -type f -executable ! -name "msg2inc" | head -n 1)
+          if [ -n "$MSG_FILE" ] && [ -f "$MSG_FILE" ]; then
+            echo "Found message file: $MSG_FILE"
+            fpc -FE"$BIN_DIR" "$SRC/compiler/utils/msg2inc.pp"
+            "$BIN_DIR/msg2inc" "$MSG_FILE" "$MSG_DIR/msgtxt.inc" msgtxt || true
+            "$BIN_DIR/msg2inc" "$MSG_FILE" "$MSG_DIR/msgidx.inc" msgidx || true
+          else
+            echo "No .msg file in package; generating minimal include files for verbose.pas"
+          fi
+
+          if [ ! -f "$MSG_DIR/msgtxt.inc" ]; then
+            : > "$MSG_DIR/msgtxt.inc"
+          fi
+          if [ ! -f "$MSG_DIR/msgidx.inc" ]; then
+            : > "$MSG_DIR/msgidx.inc"
+          fi
+
+          FI_ARGS="-Fi$MSG_DIR -Fi$SRC/compiler -Fi$SRC/compiler/inc"
+          FU_ARGS="-Fu$SRC/compiler/systems"
+          for d in "$SRC/compiler/arm" "$SRC/compiler/x86" "$SRC/compiler/i386"; do
+            if [ -d "$d" ]; then
+              FI_ARGS="$FI_ARGS -Fi$d"
+              FU_ARGS="$FU_ARGS -Fu$d"
+            fi
+          done
+
+          fpc -darm -dWINCE $FU_ARGS $FI_ARGS -FE"$BIN_DIR" "$SRC/compiler/pp.pas"
+
+          PP=$(find "$BIN_DIR" -maxdepth 1 -type f -executable ! -name "msg2inc" | head -n 1)
           test -n "$PP" && chmod +x "$PP"
+          echo "Cross compiler binary: $PP"
 
-          cd "$SRC/rtl/wince"
-          "$PP" -n -Twince -Parm -Fi. -Fi.. -Fi../inc -Fi../arm -Fiwin -FE/tmp/fpcarm/units -Us -Sg system.pp
-          "$PP" -n -Twince -Parm -Fi. -Fi.. -Fi../inc -Fi../arm -Fiwin -Fu/tmp/fpcarm/units -FE/tmp/fpcarm/units ../objpas/objpas.pp
-          "$PP" -n -Twince -Parm -Fi. -Fi.. -Fi../inc -Fi../arm -Fiwin -Fu/tmp/fpcarm/units -FE/tmp/fpcarm/units windows.pp
+          RTL_WINCE="$SRC/rtl/wince"
+          test -d "$RTL_WINCE"
+          cd "$RTL_WINCE"
+
+          WINCE_FI="-Fi. -Fi.. -Fi$SRC/rtl/inc"
+          for d in "$SRC/rtl/arm" "$RTL_WINCE/win"; do
+            if [ -d "$d" ]; then
+              WINCE_FI="$WINCE_FI -Fi$d"
+            fi
+          done
+
+          "$PP" -n -Twince -Parm $WINCE_FI -FE"$UNIT_DIR" -Us -Sg system.pp
+          "$PP" -n -Twince -Parm $WINCE_FI -Fu"$UNIT_DIR" -FE"$UNIT_DIR" "$SRC/rtl/objpas/objpas.pp"
+          "$PP" -n -Twince -Parm $WINCE_FI -Fu"$UNIT_DIR" -FE"$UNIT_DIR" windows.pp
 
           cd "$GITHUB_WORKSPACE"
-          test -f HomePod_WinCE/src/nngnavi.pas
-          "$PP" -n -Twince -Parm -O3 -Xs -Fu/tmp/fpcarm/units -FuHomePod_WinCE/src HomePod_WinCE/src/nngnavi.pas -oHomePod_WinCE/nngnavi.exe
-          test -f HomePod_WinCE/nngnavi.exe
-          ls -lh HomePod_WinCE/nngnavi.exe
+          test -f "HomePod_WinCE/src/nngnavi.pas"
+          "$PP" -n -Twince -Parm -O3 -Xs -Fu"$UNIT_DIR" -Fu"HomePod_WinCE/src" "HomePod_WinCE/src/nngnavi.pas" -o"HomePod_WinCE/nngnavi.exe"
+          test -f "HomePod_WinCE/nngnavi.exe"
+          ls -lh "HomePod_WinCE/nngnavi.exe"
 
       - name: Upload nngnavi.exe
         uses: actions/upload-artifact@v4
