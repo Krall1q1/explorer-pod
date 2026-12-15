@@ -18,65 +18,70 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq fpc fpc-source
 
-          SRC=$(find /usr/share/fpcsrc -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n 1)
-          test -n "$SRC" && test -d "$SRC/compiler"
+          SRC=$(find /usr/share/fpcsrc -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          test -d "$SRC/compiler"
 
           MSG_DIR="/tmp/fpcarm/msg"
           BIN_DIR="/tmp/fpcarm/bin"
           UNIT_DIR="/tmp/fpcarm/units"
           mkdir -p "$MSG_DIR" "$BIN_DIR" "$UNIT_DIR"
 
-          MSG_FILE=$(find /usr -name "errore*.msg" -o -name "*.msg" 2>/dev/null | head -n 1 || true)
-
+          # 1. verbose.pas icin gerekli msgtxt.inc ve msgidx.inc sabitlerini uret
+          MSG_FILE=$(find /usr/share/fpcsrc -name "errore*.msg" -o -name "*.msg" 2>/dev/null | head -n 1 || true)
           if [ -n "$MSG_FILE" ] && [ -f "$MSG_FILE" ]; then
-            echo "Found message file: $MSG_FILE"
             fpc -FE"$BIN_DIR" "$SRC/compiler/utils/msg2inc.pp"
-            "$BIN_DIR/msg2inc" "$MSG_FILE" "$MSG_DIR/msgtxt.inc" msgtxt || true
-            "$BIN_DIR/msg2inc" "$MSG_FILE" "$MSG_DIR/msgidx.inc" msgidx || true
-          else
-            echo "No .msg file in package; generating minimal include files for verbose.pas"
+            "$BIN_DIR/msg2inc" "$MSG_FILE" "$MSG_DIR/msg" msgtxt
+            mv -f "$MSG_DIR/msgtxt.inc" "$MSG_DIR/msgtxt.inc" 2>/dev/null || true
+            mv -f "$MSG_DIR/msgidx.inc" "$MSG_DIR/msgidx.inc" 2>/dev/null || true
           fi
 
-          if [ ! -f "$MSG_DIR/msgtxt.inc" ]; then
-            : > "$MSG_DIR/msgtxt.inc"
-          fi
-          if [ ! -f "$MSG_DIR/msgidx.inc" ]; then
-            : > "$MSG_DIR/msgidx.inc"
+          if [ ! -s "$MSG_DIR/msgtxt.inc" ]; then
+            cat << 'EOF' > "$MSG_DIR/msgtxt.inc"
+          const
+            msgtxt_codepage = 20127;
+            msgtxt : array[0..0] of pchar = (
+              '00000_I_Dummy message'#0
+            );
+          EOF
           fi
 
-          FI_ARGS="-Fi$MSG_DIR -Fi$SRC/compiler -Fi$SRC/compiler/inc"
-          FU_ARGS="-Fu$SRC/compiler/systems"
-          for d in "$SRC/compiler/arm" "$SRC/compiler/x86" "$SRC/compiler/i386"; do
-            if [ -d "$d" ]; then
-              FI_ARGS="$FI_ARGS -Fi$d"
-              FU_ARGS="$FU_ARGS -Fu$d"
-            fi
-          done
+          if [ ! -s "$MSG_DIR/msgidx.inc" ]; then
+            cat << 'EOF' > "$MSG_DIR/msgidx.inc"
+          const
+            msgidx : array[0..0,0..1] of longint = (
+              (0,0)
+            );
+          EOF
+          fi
 
-          fpc -darm -dWINCE $FU_ARGS $FI_ARGS -FE"$BIN_DIR" "$SRC/compiler/pp.pas"
+          # 2. ppcrossarm derleyicisini olustur
+          fpc -darm -dWINCE \
+            -Fu"$SRC/compiler/arm" \
+            -Fu"$SRC/compiler/systems" \
+            -Fi"$MSG_DIR" \
+            -Fi"$SRC/compiler" \
+            -Fi"$SRC/compiler/arm" \
+            -Fi"$SRC/compiler/inc" \
+            -FE"$BIN_DIR" \
+            "$SRC/compiler/pp.pas"
 
           PP=$(find "$BIN_DIR" -maxdepth 1 -type f -executable ! -name "msg2inc" | head -n 1)
           test -n "$PP" && chmod +x "$PP"
-          echo "Cross compiler binary: $PP"
 
+          # 3. WinCE RTL birimlerini sirasiyla derle (system, objpas, windows, sysutils)
           RTL_WINCE="$SRC/rtl/wince"
-          test -d "$RTL_WINCE"
+          WINCE_FI="-Fi$RTL_WINCE -Fi$SRC/rtl -Fi$SRC/rtl/inc -Fi$SRC/rtl/arm -Fi$RTL_WINCE/win -Fi$SRC/rtl/win -Fi$SRC/rtl/objpas -Fi$SRC/rtl/objpas/sysutils"
+
           cd "$RTL_WINCE"
-
-          WINCE_FI="-Fi. -Fi.. -Fi$SRC/rtl/inc"
-          for d in "$SRC/rtl/arm" "$RTL_WINCE/win"; do
-            if [ -d "$d" ]; then
-              WINCE_FI="$WINCE_FI -Fi$d"
-            fi
-          done
-
           "$PP" -n -Twince -Parm $WINCE_FI -FE"$UNIT_DIR" -Us -Sg system.pp
           "$PP" -n -Twince -Parm $WINCE_FI -Fu"$UNIT_DIR" -FE"$UNIT_DIR" "$SRC/rtl/objpas/objpas.pp"
           "$PP" -n -Twince -Parm $WINCE_FI -Fu"$UNIT_DIR" -FE"$UNIT_DIR" windows.pp
+          "$PP" -n -Twince -Parm $WINCE_FI -Fu"$UNIT_DIR" -FE"$UNIT_DIR" sysutils.pp
 
+          # 4. nngnavi.pas -> nngnavi.exe derle (external assembler -Xe- ile harici binutils gerekmez)
           cd "$GITHUB_WORKSPACE"
           test -f "HomePod_WinCE/src/nngnavi.pas"
-          "$PP" -n -Twince -Parm -O3 -Xs -Fu"$UNIT_DIR" -Fu"HomePod_WinCE/src" "HomePod_WinCE/src/nngnavi.pas" -o"HomePod_WinCE/nngnavi.exe"
+          "$PP" -n -Twince -Parm -O3 -Xs -Xe- -Fu"$UNIT_DIR" -Fu"HomePod_WinCE/src" "HomePod_WinCE/src/nngnavi.pas" -o"HomePod_WinCE/nngnavi.exe"
           test -f "HomePod_WinCE/nngnavi.exe"
           ls -lh "HomePod_WinCE/nngnavi.exe"
 
@@ -85,3 +90,4 @@ jobs:
         with:
           name: HomePod-nngnavi-exe
           path: HomePod_WinCE/nngnavi.exe
+        
