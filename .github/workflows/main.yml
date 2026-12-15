@@ -1,5 +1,5 @@
 
-name: Build nngnavi.exe - WinCE ARM
+name: Build nngnavi.exe - Navitech B512
 
 on:
   push:
@@ -9,63 +9,167 @@ permissions:
   contents: read
 
 jobs:
-  build-wince-arm:
+  build:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Free Pascal
+      - name: Download Free Pascal 3.2.2
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          choco install fpc -y --no-progress
+          $ProgressPreference = "SilentlyContinue"
 
-      - name: Check source files
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
+          $base = "C:\FPC"
+          New-Item -ItemType Directory -Force $base | Out-Null
 
-          if (!(Test-Path "HomePod_WinCE/src/nngnavi.pas")) {
-            throw "nngnavi.pas not found"
+          $native = "$env:RUNNER_TEMP\fpc.exe"
+          $cross = "$env:RUNNER_TEMP\fpc-cross.exe"
+
+          Invoke-WebRequest `
+            "https://downloads.sourceforge.net/project/freepascal/Win32/3.2.2/fpc-3.2.2.i386-win32.exe" `
+            -OutFile $native
+
+          Invoke-WebRequest `
+            "https://downloads.sourceforge.net/project/freepascal/Win32/3.2.2/fpc-3.2.2.i386-win32.cross.arm-wince.exe" `
+            -OutFile $cross
+
+          if ((Get-Item $native).Length -lt 10000000) {
+            throw "Native compiler download failed."
           }
 
-          New-Item -ItemType Directory `
-            -Force "HomePod_WinCE" | Out-Null
+          if ((Get-Item $cross).Length -lt 5000000) {
+            throw "ARM-WinCE compiler download failed."
+          }
 
-      - name: Build WinCE ARM executable
+          Start-Process $native -ArgumentList @(
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/SP-",
+            "/DIR=$base"
+          ) -Wait
+
+          Start-Process $cross -ArgumentList @(
+            "/VERYSILENT",
+            "/SUPPRESSMSGBOXES",
+            "/NORESTART",
+            "/SP-",
+            "/DIR=$base"
+          ) -Wait
+
+          $fpc = Get-ChildItem $base -Filter fpc.exe -Recurse |
+            Select-Object -First 1
+
+          $arm = Get-ChildItem $base -Filter ppcrossarm.exe -Recurse |
+            Select-Object -First 1
+
+          if (!$fpc) { throw "FPC compiler missing." }
+          if (!$arm) { throw "ARM cross compiler missing." }
+
+          "FPC_PATH=$($fpc.FullName)" | Out-File $env:GITHUB_ENV -Append
+          "FPC_ROOT=$base" | Out-File $env:GITHUB_ENV -Append
+
+      - name: Install ARM-WinCE binutils
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+
+          $zip = "$env:RUNNER_TEMP\arm-binutils.zip"
+          $dest = "C:\arm-binutils"
+
+          Invoke-WebRequest `
+            "https://downloads.freepascal.org/pub/fpc/contrib/cross/arm-wince-binutils.zip" `
+            -OutFile $zip
+
+          if ((Get-Item $zip).Length -lt 100000) {
+            throw "Binutils download failed."
+          }
+
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Expand-Archive $zip $dest -Force
+
+          $assembler = Get-ChildItem $dest -Filter "*as.exe" -Recurse |
+            Select-Object -First 1
+
+          $linker = Get-ChildItem $dest -Filter "*ld.exe" -Recurse |
+            Select-Object -First 1
+
+          if (!$assembler -or !$linker) {
+            throw "ARM assembler or linker missing."
+          }
+
+          "BINUTILS_PATH=$($assembler.Directory.FullName)" |
+            Out-File $env:GITHUB_ENV -Append
+
+      - name: Check project files
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
 
-          $fpc = Get-Command fpc.exe -ErrorAction SilentlyContinue
+          $files = @(
+            "nngnavi.pas",
+            "app_launcher.pas",
+            "ui_theme.pas"
+          )
 
-          if (!$fpc) {
-            throw "Free Pascal compiler not found"
+          foreach ($file in $files) {
+            if (!(Test-Path $file)) {
+              throw "Missing source file: $file"
+            }
+            Write-Host "Found: $file"
           }
 
-          & $fpc.Source `
-            -TwinCE `
-            -Parm `
-            -O2 `
-            -Xs `
-            -FuHomePod_WinCE/src `
-            HomePod_WinCE/src/nngnavi.pas `
-            -oHomePod_WinCE/nngnavi.exe
+      - name: Compile Windows CE ARM executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          New-Item -ItemType Directory -Force "build" | Out-Null
+
+          $units = Join-Path $env:FPC_ROOT "units\arm-wince"
+
+          if (!(Test-Path $units)) {
+            throw "ARM-WinCE RTL units missing."
+          }
+
+          $args = @(
+            "-TwinCE",
+            "-Parm",
+            "-O2",
+            "-Fu$units",
+            "-Fu.",
+            "-FD$env:BINUTILS_PATH",
+            "-XParm-wince-",
+            "nngnavi.pas",
+            "-obuild\nngnavi.exe"
+          )
+
+          & $env:FPC_PATH @args
 
           if ($LASTEXITCODE -ne 0) {
-            throw "Compilation failed"
+            throw "ARM-WinCE compilation failed."
           }
 
-          if (!(Test-Path "HomePod_WinCE/nngnavi.exe")) {
-            throw "Executable was not generated"
+          if (!(Test-Path "build\nngnavi.exe")) {
+            throw "nngnavi.exe was not generated."
           }
+
+          $size = (Get-Item "build\nngnavi.exe").Length
+
+          if ($size -lt 4096) {
+            throw "Generated EXE is too small."
+          }
+
+          Write-Host "SUCCESS: nngnavi.exe ($size bytes)"
 
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
-          name: Navitech-B512-Primo-nngnavi
-          path: HomePod_WinCE/nngnavi.exe
+          name: Navitech-B512-nngnavi
+          path: build/nngnavi.exe
           if-no-files-found: error
