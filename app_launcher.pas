@@ -1,3 +1,4 @@
+
 unit app_launcher;
 
 {$mode objfpc}{$H+}
@@ -13,7 +14,7 @@ implementation
 
 function LaunchTargetApp(const ExePath: WideString): Boolean;
 var
-  SI: TStartupInfoW;
+  SI: STARTUPINFO;
   PI: TProcessInformation;
 begin
   Result := False;
