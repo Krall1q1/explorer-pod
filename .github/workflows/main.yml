@@ -20,9 +20,10 @@ jobs:
           SRC=$(find /usr/share/fpcsrc -mindepth 1 -maxdepth 1 -type d | head -n 1)
           mkdir -p /tmp/fpcarm/bin /tmp/fpcarm/units /tmp/fpcarm/msg
 
-          # msgtxt.inc ve msgidx.inc dosyalarini errore.msg'den uret
+          # msg2inc ile msgtxt.inc ve msgidx.inc uret
           fpc -FE/tmp/fpcarm/bin "$SRC/compiler/utils/msg2inc.pp"
-          /tmp/fpcarm/bin/msg2inc "$SRC/compiler/msg/errore.msg" /tmp/fpcarm/msg/msg
+          /tmp/fpcarm/bin/msg2inc "$SRC/compiler/msg/errore.msg" /tmp/fpcarm/msg/msgtxt.inc msgtxt
+          /tmp/fpcarm/bin/msg2inc "$SRC/compiler/msg/errore.msg" /tmp/fpcarm/msg/msgidx.inc msgidx
 
           # ppcrossarm derle
           fpc -darm -dWINCE -Fu"$SRC/compiler/arm" -Fu"$SRC/compiler/systems" -Fi/tmp/fpcarm/msg -Fi"$SRC/compiler" -Fi"$SRC/compiler/arm" -Fi"$SRC/compiler/inc" -FE/tmp/fpcarm/bin "$SRC/compiler/pp.pas"
