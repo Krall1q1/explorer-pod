@@ -46,7 +46,7 @@ jobs:
 
               if (!(Test-Path $Output)) { continue }
 
-              $file = Get-Item $Output
+              Font := CreateFontW(-FontSize, 0, 0, 0, Weight, 0, 0, 0,
               if ($file.Length -lt $MinimumSize) {
                 Write-Warning "Downloaded file is too small: $($file.Length) bytes"
                 continue
