@@ -1,0 +1,32 @@
+name: Build HomePod nngnavi.exe (WinCE ARM)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build-wince-arm:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Lazarus + FPC 3.2.2 WinCE ARM Cross-Compiler
+        shell: cmd
+        run: |
+          choco install -y --no-progress lazarus --version=3.2.0
+          curl.exe -L --retry 3 -A "Mozilla/5.0" "https://sourceforge.net/projects/freepascal/files/Win32/3.2.2/fpc-3.2.2.i386-win32.cross.arm-wince.exe/download" -o C:\wince.exe
+          C:\wince.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=C:\lazarus\fpc\3.2.2
+
+      - name: Compile nngnavi.exe for Navitech QX-B512 (ARM WinCE 6.0)
+        shell: cmd
+        run: |
+          C:\lazarus\fpc\3.2.2\bin\i386-win32\fpc.exe -Twince -Parm -O3 -Xs -FuHomePod_WinCE\src HomePod_WinCE\src\nngnavi.pas -oHomePod_WinCE\nngnavi.exe
+          dir HomePod_WinCE\nngnavi.exe
+
+      - name: Upload nngnavi.exe Artifact (ZIP)
+        uses: actions/upload-artifact@v4
+        with:
+          name: HomePod-nngnavi-exe
+          path: HomePod_WinCE/nngnavi.exe
