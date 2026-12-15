@@ -6,80 +6,21 @@ on:
 
 jobs:
   build-wince-arm:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install FPC & Build WinCE ARM
+      - name: Install Free Pascal & Compile nngnavi.exe
+        shell: pwsh
         run: |
-          set -e
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq fpc fpc-source
-
-          SRC=$(find /usr/share/fpcsrc -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n 1)
-          test -n "$SRC" && test -d "$SRC/compiler"
-
-          MSG_DIR="/tmp/fpcarm/msg"
-          BIN_DIR="/tmp/fpcarm/bin"
-          UNIT_DIR="/tmp/fpcarm/units"
-          mkdir -p "$MSG_DIR" "$BIN_DIR" "$UNIT_DIR"
-
-          MSG_FILE=$(find /usr/share/fpcsrc -name "*.msg" 2>/dev/null | head -n 1 || true)
-          if [ -n "$MSG_FILE" ] && [ -f "$MSG_FILE" ]; then
-            fpc -FE"$BIN_DIR" "$SRC/compiler/utils/msg2inc.pp"
-            "$BIN_DIR/msg2inc" "$MSG_FILE" "$MSG_DIR/msgtxt.inc" msgtxt
-            "$BIN_DIR/msg2inc" "$MSG_FILE" "$MSG_DIR/msgidx.inc" msgidx
-          fi
-
-          if [ ! -s "$MSG_DIR/msgtxt.inc" ]; then
-            cat << 'EOF' > "$MSG_DIR/msgtxt.inc"
-          const
-            msgtxt_codepage = 20127;
-            msgtxt : array[0..0] of pchar = (
-              '01000_I_Dummy message'#0
-            );
-          EOF
-          fi
-
-          if [ ! -s "$MSG_DIR/msgidx.inc" ]; then
-            cat << 'EOF' > "$MSG_DIR/msgidx.inc"
-          const
-            msgidx : array[0..0,0..1] of longint = (
-              (0,0)
-            );
-          EOF
-          fi
-
-          fpc -darm \
-            -Fu"$SRC/compiler/arm" \
-            -Fu"$SRC/compiler/systems" \
-            -Fi"$MSG_DIR" \
-            -Fi"$SRC/compiler" \
-            -Fi"$SRC/compiler/arm" \
-            -Fi"$SRC/compiler/inc" \
-            -FE"$BIN_DIR" \
-            -o"$BIN_DIR/ppcrossarm" \
-            "$SRC/compiler/pp.pas"
-
-          PP="$BIN_DIR/ppcrossarm"
-          test -x "$PP"
-
-          RTL_WINCE="$SRC/rtl/wince"
-          WINCE_FI="-Fi$RTL_WINCE -Fi$SRC/rtl -Fi$SRC/rtl/inc -Fi$SRC/rtl/arm -Fi$RTL_WINCE/win -Fi$SRC/rtl/win -Fi$SRC/rtl/objpas -Fi$SRC/rtl/objpas/sysutils"
-
-          cd "$RTL_WINCE"
-          "$PP" -n -Twince -Parm $WINCE_FI -FE"$UNIT_DIR" -Us -Sg system.pp
-          "$PP" -n -Twince -Parm $WINCE_FI -Fu"$UNIT_DIR" -FE"$UNIT_DIR" "$SRC/rtl/objpas/objpas.pp"
-          "$PP" -n -Twince -Parm $WINCE_FI -Fu"$UNIT_DIR" -FE"$UNIT_DIR" windows.pp
-          "$PP" -n -Twince -Parm $WINCE_FI -Fu"$UNIT_DIR" -FE"$UNIT_DIR" sysutils.pp
-
-          cd "$GITHUB_WORKSPACE"
-          test -f "HomePod_WinCE/src/nngnavi.pas"
-          "$PP" -n -Twince -Parm -O3 -Xs -Xe- -Fu"$UNIT_DIR" -Fu"HomePod_WinCE/src" "HomePod_WinCE/src/nngnavi.pas" -o"HomePod_WinCE/nngnavi.exe"
-          test -f "HomePod_WinCE/nngnavi.exe"
-          ls -lh "HomePod_WinCE/nngnavi.exe"
+          $ProgressPreference = 'SilentlyContinue'
+          choco install -y --no-progress fpc
+          $fpc = Get-ChildItem -Path C:\ -Filter "fpc.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $fpc) { Write-Error "fpc.exe not found"; exit 1 }
+          & $fpc -Twince -Parm -O3 -Xs -FuHomePod_WinCE\src HomePod_WinCE\src\nngnavi.pas -oHomePod_WinCE\nngnavi.exe
+          Get-Item HomePod_WinCE\nngnavi.exe
 
       - name: Upload nngnavi.exe
         uses: actions/upload-artifact@v4
