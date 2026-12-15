@@ -7,26 +7,34 @@ on:
 jobs:
   build-wince-arm:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install FPC + WinCE ARM Cross-Compiler (GitHub Release)
+      - name: Setup FPC 3.2.2 + WinCE ARM
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
           New-Item -ItemType Directory -Force -Path C:\fpc | Out-Null
-          Invoke-WebRequest -Uri "https://github.com/LongDirtyAnimAlf/fpcupdeluxe/releases/latest/download/fpcupdeluxe-x86_64-win64.exe" -OutFile C:\fpc\fpcupdeluxe.exe
-          Start-Process -FilePath C:\fpc\fpcupdeluxe.exe -ArgumentList "--installdir=C:\fpc --fpcURL=3.2.2 --lazURL=skip --cputarget=arm --ostarget=wince --noconfirm" -Wait
+          $urls = @(
+            "https://sourceforge.net/projects/freepascal/files/Win32/3.2.2/fpc-3.2.2.i386-win32.exe/download",
+            "https://sourceforge.net/projects/freepascal/files/Win32/3.2.2/fpc-3.2.2.i386-win32.cross.arm-wince.exe/download"
+          )
+          $names = @("fpc.exe", "wince.exe")
+          for ($i = 0; $i -lt 2; $i++) {
+            $out = "C:\fpc\" + $names[$i]
+            curl.exe -L --fail --retry 3 -A "Mozilla/5.0" $urls[$i] -o $out
+            Start-Process -FilePath $out -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=C:\fpc\3.2.2" -Wait
+          }
 
-      - name: Compile nngnavi.exe for Navitech QX-B512 (ARM WinCE 6.0)
+      - name: Compile nngnavi.exe
         shell: cmd
         run: |
-          C:\fpc\fpc\bin\x86_64-win64\fpc.exe -Twince -Parm -O3 -Xs -FuHomePod_WinCE\src HomePod_WinCE\src\nngnavi.pas -oHomePod_WinCE\nngnavi.exe
+          C:\fpc\3.2.2\bin\i386-win32\fpc.exe -Twince -Parm -O3 -Xs -FuHomePod_WinCE\src HomePod_WinCE\src\nngnavi.pas -oHomePod_WinCE\nngnavi.exe
           dir HomePod_WinCE\nngnavi.exe
 
-      - name: Upload nngnavi.exe Artifact (ZIP)
+      - name: Upload nngnavi.exe
         uses: actions/upload-artifact@v4
         with:
           name: HomePod-nngnavi-exe
