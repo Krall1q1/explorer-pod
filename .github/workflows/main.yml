@@ -6,25 +6,29 @@ on:
 
 jobs:
   build-wince-arm:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Free Pascal via winget
-        shell: cmd
+      - name: Install FPC & Build WinCE ARM
         run: |
-          winget install --id FreePascal.FreePascal --exact --silent --accept-package-agreements --accept-source-agreements
-          dir /s /b C:\fpc.exe
-
-      - name: Compile nngnavi.exe
-        shell: pwsh
-        run: |
-          $fpc = Get-ChildItem -Path C:\ -Filter "fpc.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-          if (-not $fpc) { Write-Error "fpc.exe not found"; exit 1 }
-          & $fpc -Twince -Parm -O3 -Xs -FuHomePod_WinCE\src HomePod_WinCE\src\nngnavi.pas -oHomePod_WinCE\nngnavi.exe
-          Get-Item HomePod_WinCE\nngnavi.exe
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fpc fpc-source binutils-arm-linux-gnueabi
+          SRC=$(find /usr/share/fpcsrc -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          mkdir -p /tmp/fpcarm/bin /tmp/fpcarm/units
+          fpc -darm -Fu"$SRC/compiler/arm" -Fu"$SRC/compiler/systems" -Fi"$SRC/compiler/arm" -Fi"$SRC/compiler/inc" -FE/tmp/fpcarm/bin "$SRC/compiler/pp.pas"
+          PP=$(find /tmp/fpcarm/bin -type f -executable | head -n 1)
+          chmod +x "$PP"
+          cd "$SRC/rtl/wince"
+          "$PP" -n -Twince -Parm -Fi../inc -Fi../arm -Fiwin -FE/tmp/fpcarm/units -Us -Sg system.pp
+          "$PP" -n -Twince -Parm -Fi../inc -Fi../arm -Fiwin -Fu/tmp/fpcarm/units -FE/tmp/fpcarm/units ../objpas/objpas.pp
+          "$PP" -n -Twince -Parm -Fi../inc -Fi../arm -Fiwin -Fu/tmp/fpcarm/units -FE/tmp/fpcarm/units windows.pp
+          cd "$GITHUB_WORKSPACE"
+          "$PP" -n -Twince -Parm -O3 -Xs -Fu/tmp/fpcarm/units -FuHomePod_WinCE/src HomePod_WinCE/src/nngnavi.pas -oHomePod_WinCE/nngnavi.exe
+          ls -lh HomePod_WinCE/nngnavi.exe
 
       - name: Upload nngnavi.exe
         uses: actions/upload-artifact@v4
