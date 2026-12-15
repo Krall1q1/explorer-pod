@@ -44,9 +44,12 @@ jobs:
                 continue
               }
 
-              if (!(Test-Path $Output)) { continue }
+              if (!(Test-Path $Output)) {
+                continue
+              }
 
-              Font := CreateFontW(-FontSize, 0, 0, 0, Weight, 0, 0, 0,
+              $file = Get-Item $Output
+
               if ($file.Length -lt $MinimumSize) {
                 Write-Warning "Downloaded file is too small: $($file.Length) bytes"
                 continue
@@ -237,7 +240,7 @@ jobs:
             Select-Object -ExpandProperty DirectoryName -Unique
 
           if (!$units -or $units.Count -eq 0) {
-            throw "No ARM-WinCE Pascal unit files were found."
+            throw "No Pascal unit files were found."
           }
 
           New-Item -ItemType Directory -Force "build" | Out-Null
