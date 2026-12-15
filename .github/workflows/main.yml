@@ -18,22 +18,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq fpc fpc-source
 
-          SRC=$(find /usr/share/fpcsrc -mindepth 1 -maxdepth 1 -type d | head -n 1)
-          test -d "$SRC/compiler"
+          SRC=$(find /usr/share/fpcsrc -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n 1)
+          test -n "$SRC" && test -d "$SRC/compiler"
 
           MSG_DIR="/tmp/fpcarm/msg"
           BIN_DIR="/tmp/fpcarm/bin"
           UNIT_DIR="/tmp/fpcarm/units"
           mkdir -p "$MSG_DIR" "$BIN_DIR" "$UNIT_DIR"
-
-          # 1. verbose.pas icin gerekli msgtxt.inc ve msgidx.inc sabitlerini uret
-          MSG_FILE=$(find /usr/share/fpcsrc -name "errore*.msg" -o -name "*.msg" 2>/dev/null | head -n 1 || true)
-          if [ -n "$MSG_FILE" ] && [ -f "$MSG_FILE" ]; then
-            fpc -FE"$BIN_DIR" "$SRC/compiler/utils/msg2inc.pp"
-            "$BIN_DIR/msg2inc" "$MSG_FILE" "$MSG_DIR/msg" msgtxt
-            mv -f "$MSG_DIR/msgtxt.inc" "$MSG_DIR/msgtxt.inc" 2>/dev/null || true
-            mv -f "$MSG_DIR/msgidx.inc" "$MSG_DIR/msgidx.inc" 2>/dev/null || true
-          fi
 
           if [ ! -s "$MSG_DIR/msgtxt.inc" ]; then
             cat << 'EOF' > "$MSG_DIR/msgtxt.inc"
@@ -54,31 +45,31 @@ jobs:
           EOF
           fi
 
-          # 2. ppcrossarm derleyicisini olustur
-          fpc -darm -dWINCE \
-            -Fu"$SRC/compiler/arm" \
-            -Fu"$SRC/compiler/systems" \
-            -Fi"$MSG_DIR" \
-            -Fi"$SRC/compiler" \
-            -Fi"$SRC/compiler/arm" \
-            -Fi"$SRC/compiler/inc" \
-            -FE"$BIN_DIR" \
-            "$SRC/compiler/pp.pas"
+          FI_ARGS="-Fi$MSG_DIR -Fi$SRC/compiler -Fi$SRC/compiler/inc"
+          FU_ARGS="-Fu$SRC/compiler/systems"
+          for d in "$SRC/compiler/arm" "$SRC/compiler/x86" "$SRC/compiler/i386"; do
+            if [ -d "$d" ]; then
+              FI_ARGS="$FI_ARGS -Fi$d"
+              FU_ARGS="$FU_ARGS -Fu$d"
+            fi
+          done
 
-          PP=$(find "$BIN_DIR" -maxdepth 1 -type f -executable ! -name "msg2inc" | head -n 1)
-          test -n "$PP" && chmod +x "$PP"
+          # -dWINCE kaldirildi: derleyici Linux x86_64 uzerinde calisip arm-wince uretir
+          fpc -darm $FU_ARGS $FI_ARGS -FE"$BIN_DIR" -o"$BIN_DIR/ppcrossarm" "$SRC/compiler/pp.pas"
+          PP="$BIN_DIR/ppcrossarm"
+          test -x "$PP"
 
-          # 3. WinCE RTL birimlerini sirasiyla derle (system, objpas, windows, sysutils)
           RTL_WINCE="$SRC/rtl/wince"
+          test -d "$RTL_WINCE"
+          cd "$RTL_WINCE"
+
           WINCE_FI="-Fi$RTL_WINCE -Fi$SRC/rtl -Fi$SRC/rtl/inc -Fi$SRC/rtl/arm -Fi$RTL_WINCE/win -Fi$SRC/rtl/win -Fi$SRC/rtl/objpas -Fi$SRC/rtl/objpas/sysutils"
 
-          cd "$RTL_WINCE"
           "$PP" -n -Twince -Parm $WINCE_FI -FE"$UNIT_DIR" -Us -Sg system.pp
           "$PP" -n -Twince -Parm $WINCE_FI -Fu"$UNIT_DIR" -FE"$UNIT_DIR" "$SRC/rtl/objpas/objpas.pp"
           "$PP" -n -Twince -Parm $WINCE_FI -Fu"$UNIT_DIR" -FE"$UNIT_DIR" windows.pp
           "$PP" -n -Twince -Parm $WINCE_FI -Fu"$UNIT_DIR" -FE"$UNIT_DIR" sysutils.pp
 
-          # 4. nngnavi.pas -> nngnavi.exe derle (external assembler -Xe- ile harici binutils gerekmez)
           cd "$GITHUB_WORKSPACE"
           test -f "HomePod_WinCE/src/nngnavi.pas"
           "$PP" -n -Twince -Parm -O3 -Xs -Xe- -Fu"$UNIT_DIR" -Fu"HomePod_WinCE/src" "HomePod_WinCE/src/nngnavi.pas" -o"HomePod_WinCE/nngnavi.exe"
