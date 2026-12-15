@@ -19,88 +19,33 @@ const
   COL_TEXT_MUTED  = $008A857F;
   COL_ACCENT_BLUE = $00FF7A00;
 
-procedure DrawRoundCard(
-  DC: HDC;
-  X, Y, W, H, Radius: Integer;
-  FillCol, BorderCol: COLORREF
-);
-
-procedure DrawCenteredLabel(
-  DC: HDC;
-  const Text: WideString;
-  X, Y, W, H, FontSize: Integer;
-  Bold: Boolean;
-  Col: COLORREF
-);
+procedure DrawRoundCard(DC: HDC; X, Y, W, H, Radius: Integer; FillCol, BorderCol: COLORREF);
+procedure DrawCenteredLabel(DC: HDC; const Text: WideString; X, Y, W, H, FontSize: Integer; Bold: Boolean; Col: COLORREF);
 
 implementation
 
-procedure DrawRoundCard(
-  DC: HDC;
-  X, Y, W, H, Radius: Integer;
-  FillCol, BorderCol: COLORREF
-);
+procedure DrawRoundCard(DC: HDC; X, Y, W, H, Radius: Integer; FillCol, BorderCol: COLORREF);
 var
   Brush, OldBrush: HBRUSH;
   Pen, OldPen: HPEN;
 begin
   Brush := CreateSolidBrush(FillCol);
   Pen := CreatePen(PS_SOLID, 1, BorderCol);
-
   OldBrush := SelectObject(DC, Brush);
   OldPen := SelectObject(DC, Pen);
-
-  RoundRect(
-    DC,
-    X,
-    Y,
-    X + W,
-    Y + H,
-    Radius,
-    Radius
-  );
-
+  RoundRect(DC, X, Y, X + W, Y + H, Radius, Radius);
   SelectObject(DC, OldPen);
   SelectObject(DC, OldBrush);
-
   DeleteObject(Pen);
   DeleteObject(Brush);
 end;
 
-procedure DrawCenteredLabel(
-  DC: HDC;
-  const Text: WideString;
-  X, Y, W, H, FontSize: Integer;
-  Bold: Boolean;
-  Col: COLORREF
-);
+procedure DrawCenteredLabel(DC: HDC; const Text: WideString; X, Y, W, H, FontSize: Integer; Bold: Boolean; Col: COLORREF);
 var
   Font, OldFont: HFONT;
   R: TRect;
-  Weight: Integer;
 begin
-  if Bold then
-    Weight := FW_BOLD
-  else
-    Weight := FW_NORMAL;
-
-  Font := CreateFont(
-    -FontSize,
-    0,
-    0,
-    0,
-    Weight,
-    0,
-    0,
-    0,
-    DEFAULT_CHARSET,
-    OUT_DEFAULT_PRECIS,
-    CLIP_DEFAULT_PRECIS,
-    DEFAULT_QUALITY,
-    DEFAULT_PITCH or FF_SWISS,
-    'Tahoma'
-  );
-
+  Font := HFONT(GetStockObject(SYSTEM_FONT));
   OldFont := SelectObject(DC, Font);
 
   SetBkMode(DC, TRANSPARENT);
@@ -111,16 +56,10 @@ begin
   R.Right := X + W;
   R.Bottom := Y + H;
 
-  DrawTextW(
-    DC,
-    PWideChar(Text),
-    Length(Text),
-    R,
-    DT_CENTER or DT_VCENTER or DT_SINGLELINE
-  );
+  DrawTextW(DC, PWideChar(Text), Length(Text), R,
+    DT_CENTER or DT_VCENTER or DT_SINGLELINE);
 
   SelectObject(DC, OldFont);
-  DeleteObject(Font);
 end;
 
 end.
