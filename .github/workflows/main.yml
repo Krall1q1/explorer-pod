@@ -7,26 +7,20 @@ on:
 jobs:
   build-wince-arm:
     runs-on: windows-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup FPC 3.2.2 + WinCE ARM
-        shell: pwsh
+      - name: Install FPC 3.2.2 + WinCE ARM via 7z
+        shell: cmd
         run: |
-          $ProgressPreference = 'SilentlyContinue'
-          New-Item -ItemType Directory -Force -Path C:\fpc | Out-Null
-          $urls = @(
-            "https://sourceforge.net/projects/freepascal/files/Win32/3.2.2/fpc-3.2.2.i386-win32.exe/download",
-            "https://sourceforge.net/projects/freepascal/files/Win32/3.2.2/fpc-3.2.2.i386-win32.cross.arm-wince.exe/download"
-          )
-          $names = @("fpc.exe", "wince.exe")
-          for ($i = 0; $i -lt 2; $i++) {
-            $out = "C:\fpc\" + $names[$i]
-            curl.exe -L --fail --retry 3 -A "Mozilla/5.0" $urls[$i] -o $out
-            Start-Process -FilePath $out -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=C:\fpc\3.2.2" -Wait
-          }
+          mkdir C:\fpc\3.2.2
+          curl.exe -L --fail --retry 3 -A "Mozilla/5.0" "https://sourceforge.net/projects/freepascal/files/Win32/3.2.2/fpc-3.2.2.i386-win32.exe/download" -o C:\fpc\fpc.exe
+          curl.exe -L --fail --retry 3 -A "Mozilla/5.0" "https://sourceforge.net/projects/freepascal/files/Win32/3.2.2/fpc-3.2.2.i386-win32.cross.arm-wince.exe/download" -o C:\fpc\wince.exe
+          7z x C:\fpc\fpc.exe -oC:\fpc\3.2.2 -y >nul
+          7z x C:\fpc\wince.exe -oC:\fpc\3.2.2 -y >nul
+          dir /s /b C:\fpc\3.2.2\ppcrossarm.exe
 
       - name: Compile nngnavi.exe
         shell: cmd
