@@ -16,16 +16,26 @@ jobs:
         run: |
           set -e
           sudo apt-get update -qq
-          sudo apt-get install -y -qq fpc fpc-source binutils-arm-linux-gnueabi
+          sudo apt-get install -y -qq fpc fpc-source
           SRC=$(find /usr/share/fpcsrc -mindepth 1 -maxdepth 1 -type d | head -n 1)
-          mkdir -p /tmp/fpcarm/bin /tmp/fpcarm/units
-          fpc -darm -dWINCE -Fu"$SRC/compiler/arm" -Fu"$SRC/compiler/systems" -Fi"$SRC/compiler" -Fi"$SRC/compiler/arm" -Fi"$SRC/compiler/inc" -FE/tmp/fpcarm/bin "$SRC/compiler/pp.pas"
-          PP=$(find /tmp/fpcarm/bin -type f -executable | head -n 1)
+          mkdir -p /tmp/fpcarm/bin /tmp/fpcarm/units /tmp/fpcarm/msg
+
+          # msgtxt.inc ve msgidx.inc dosyalarini errore.msg'den uret
+          fpc -FE/tmp/fpcarm/bin "$SRC/compiler/utils/msg2inc.pp"
+          /tmp/fpcarm/bin/msg2inc "$SRC/compiler/msg/errore.msg" /tmp/fpcarm/msg/msg
+
+          # ppcrossarm derle
+          fpc -darm -dWINCE -Fu"$SRC/compiler/arm" -Fu"$SRC/compiler/systems" -Fi/tmp/fpcarm/msg -Fi"$SRC/compiler" -Fi"$SRC/compiler/arm" -Fi"$SRC/compiler/inc" -FE/tmp/fpcarm/bin "$SRC/compiler/pp.pas"
+          PP=$(find /tmp/fpcarm/bin -type f -executable ! -name "msg2inc" | head -n 1)
           chmod +x "$PP"
+
+          # WinCE RTL birimlerini derle
           cd "$SRC/rtl/wince"
           "$PP" -n -Twince -Parm -Fi. -Fi.. -Fi../inc -Fi../arm -Fiwin -FE/tmp/fpcarm/units -Us -Sg system.pp
           "$PP" -n -Twince -Parm -Fi. -Fi.. -Fi../inc -Fi../arm -Fiwin -Fu/tmp/fpcarm/units -FE/tmp/fpcarm/units ../objpas/objpas.pp
           "$PP" -n -Twince -Parm -Fi. -Fi.. -Fi../inc -Fi../arm -Fiwin -Fu/tmp/fpcarm/units -FE/tmp/fpcarm/units windows.pp
+
+          # nngnavi.exe derle
           cd "$GITHUB_WORKSPACE"
           "$PP" -n -Twince -Parm -O3 -Xs -Fu/tmp/fpcarm/units -FuHomePod_WinCE/src HomePod_WinCE/src/nngnavi.pas -oHomePod_WinCE/nngnavi.exe
           ls -lh HomePod_WinCE/nngnavi.exe
