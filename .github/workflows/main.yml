@@ -12,21 +12,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install FPC 3.2.2 + WinCE ARM via 7z
+      - name: Install Free Pascal via winget
         shell: cmd
         run: |
-          mkdir C:\fpc\3.2.2
-          curl.exe -L --fail --retry 3 -A "Mozilla/5.0" "https://sourceforge.net/projects/freepascal/files/Win32/3.2.2/fpc-3.2.2.i386-win32.exe/download" -o C:\fpc\fpc.exe
-          curl.exe -L --fail --retry 3 -A "Mozilla/5.0" "https://sourceforge.net/projects/freepascal/files/Win32/3.2.2/fpc-3.2.2.i386-win32.cross.arm-wince.exe/download" -o C:\fpc\wince.exe
-          7z x C:\fpc\fpc.exe -oC:\fpc\3.2.2 -y >nul
-          7z x C:\fpc\wince.exe -oC:\fpc\3.2.2 -y >nul
-          dir /s /b C:\fpc\3.2.2\ppcrossarm.exe
+          winget install --id FreePascal.FreePascal --exact --silent --accept-package-agreements --accept-source-agreements
+          dir /s /b C:\fpc.exe
 
       - name: Compile nngnavi.exe
-        shell: cmd
+        shell: pwsh
         run: |
-          C:\fpc\3.2.2\bin\i386-win32\fpc.exe -Twince -Parm -O3 -Xs -FuHomePod_WinCE\src HomePod_WinCE\src\nngnavi.pas -oHomePod_WinCE\nngnavi.exe
-          dir HomePod_WinCE\nngnavi.exe
+          $fpc = Get-ChildItem -Path C:\ -Filter "fpc.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $fpc) { Write-Error "fpc.exe not found"; exit 1 }
+          & $fpc -Twince -Parm -O3 -Xs -FuHomePod_WinCE\src HomePod_WinCE\src\nngnavi.pas -oHomePod_WinCE\nngnavi.exe
+          Get-Item HomePod_WinCE\nngnavi.exe
 
       - name: Upload nngnavi.exe
         uses: actions/upload-artifact@v4
